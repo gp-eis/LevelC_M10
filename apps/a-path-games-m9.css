@@ -5,6 +5,8 @@
 .m10-a-adventure .connect-players{display:flex;justify-content:center;gap:8px;background:#f7eddc;padding:5px}
 .m10-a-adventure .connect-players button{display:flex;align-items:center;gap:7px;border:3px solid transparent;border-radius:13px;background:white;color:#514969;font:inherit;font-size:13px;cursor:pointer;padding:4px 12px}
 .m10-a-adventure .connect-players button[aria-pressed=true]{border-color:#8065b2;background:#fff2ba}
+.m10-a-adventure .connect-players button:active,.m10-a-adventure .connect-step:active,.m10-a-adventure .golf-controls button:active,.m10-a-adventure .maze-picker button:active{transform:translateY(3px)}
+.m10-a-adventure .book-game-backdrop{pointer-events:none}
 .m10-a-adventure .connect-players img{width:42px;height:42px;object-fit:contain}
 .m10-a-adventure .connect-check{color:#387d52;font-size:23px}
 .m10-a-adventure .connect-board{height:100%;aspect-ratio:3/4;max-width:100%;min-height:0;justify-self:center}

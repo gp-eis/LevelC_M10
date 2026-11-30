@@ -40,6 +40,25 @@
   const displayLevel = level => ({...levels[level],...data?.presentation?.[level]?.level});
   const displayWeekTitle = item => data?.presentation?.[item.level]?.weeks?.[item.week]?.title||item.title;
   function pictureAssetsForLevel(source,level){
+    if(level==='C'){
+      if(['reading','reading-video','place'].includes(route?.activity))return source;
+      const combined=new Map([...source,...(data?.runtimeAssets?.C||[]).map(a=>[a.key,a])]);
+      const pictures=data?.presentation?.C?.teachingPictures||{};
+      return new Map([...combined].map(([key,asset])=>{
+        const selected=pictures[key];if(!selected)return[key,asset];
+        if(selected.sourcePictureSha256!==asset.sha256||!/^apps\/assets\/month10\/level-c\/completion-art-v1\//.test(selected.path))throw new Error('The Level C teaching picture does not match its book source.');
+        return[key,{...asset,path:selected.path,sha256:selected.sha256,canonicalPictureSha256:asset.sha256,teachingPictureId:selected.id}];
+      }));
+    }
+    if(level==='B'&&!['reading','reading-video','place'].includes(route?.activity)){
+      const pictures=data?.presentation?.B?.teachingPictures;
+      if(!pictures)return source;
+      return new Map([...source].map(([key,asset])=>{
+        const selected=pictures[key];if(!selected)return [key,asset];
+        if(selected.sourcePictureSha256!==asset.sha256||!/^apps\/assets\/month10\/level-b\/teaching-v1\//.test(selected.path))throw new Error('The reviewed Level B teaching picture does not match its book source.');
+        return [key,{...asset,path:selected.path,sha256:selected.sha256,canonicalPictureSha256:asset.sha256,teachingPictureId:selected.id}];
+      }));
+    }
     if(level!=='A')return source;
     return new Map([...source].map(([key,asset])=>{const url=new URL(asset.path.replace(/^apps\//,''),BASE);url.searchParams.set('v',asset.sha256?.slice(0,12)||REVISION);return[key,{...asset,path:url.href}];}));
   }
@@ -73,14 +92,18 @@
     if(!lesson)return null;
     const activity=route.activity;
     if(route.level!=='C'){
-      if(['cards','practice-cards','song','conversation'].includes(activity))return cLiteracyReturn();
+      if(['cards','practice-cards','song','conversation','tpr'].includes(activity))return cLiteracyReturn();
+      if(route.level==='B'&&bGameRoutes[activity]){const world=bGameWorldFor(activity);return{href:cActivityHref(world),label:'Back to '+({'wonder-world':'Wonder World','puzzle-park':'Puzzle Park','phonics-games':'Phonics Games'}[world])};}
+      if(route.level==='B'&&['wonder-world','phonics-games','puzzle-park'].includes(activity))return activity==='phonics-games'&&cPhonicsOrigin()?{href:cActivityHref('phonics',''),label:'Back to Phonics Lesson'}:{href:'#games',label:'Back to Games'};
       if(route.level==='A'&&(activity==='memory'||aSourceGameRoutes[activity]))return{href:cActivityHref('wonder-world'),label:'Back to Wonder World'};
       if(route.level==='A'&&aAdventureRoutes[activity]){const world=aAdventureRoutes[activity].world;return{href:cActivityHref(world),label:'Back to '+(world==='wonder-world'?'Wonder World':'Puzzle Park')};}
+      if(route.level==='A'&&(aRemainingRoutes[activity]||aPhonicsRoutes[activity])){const world=aGameWorldFor(activity);return{href:cActivityHref(world),label:'Back to '+({'wonder-world':'Wonder World','puzzle-park':'Puzzle Park','phonics-games':'Phonics Games'}[world])};}
       if(route.level==='A'&&['wonder-world','phonics-games','puzzle-park'].includes(activity))return activity==='phonics-games'&&cPhonicsOrigin()?{href:cActivityHref('phonics'),label:'Back to Phonics Lesson'}:{href:'#games',label:'Back to Games'};
       if(cPhonicsOrigin()&&activity==='phonics-games')return{href:cActivityHref('phonics',''),label:'Back to Phonics Lesson'};
       if(cPhonicsOrigin()&&['word-practice','match','place','memory'].includes(activity))return{href:cActivityHref('phonics-games','phonics'),label:'Back to Phonics Games'};
       return null;
     }
+    if(cPhonicsRoutes[activity]||cNativeRow(activity)){const target=cNativeWorld(activity);return{href:cActivityHref(target),label:'Back to '+({'wonder-world':'Wonder World','puzzle-park':'Puzzle Park','phonics-games':'Phonics Games'}[target])};}
     if(activity==='c-game-words'||cSourceGameRoutes[activity]){const target=cGameWorldFor(activity);return{href:cActivityHref(target),label:`Back to ${{'wonder-world':'Wonder World','puzzle-park':'Puzzle Park','phonics-games':'Phonics Games'}[target]}`};}
     if(['cards','speech-cards','c-tpr-cards','song','conversation'].includes(activity))return cLiteracyReturn();
     if(['wonder-world','phonics-games','puzzle-park'].includes(activity))return activity==='phonics-games'&&cPhonicsOrigin()?{href:cActivityHref('phonics'),label:'Back to Phonics Lesson'}:{href:'#games',label:'Back to Games'};
@@ -91,18 +114,53 @@
     return null;
   }
   const practiceDeck = () => lesson.cards.filter(c=>c.practiceEligible!==false);
+  const cPhonicsRoutes={'c-phonics-missing':'missing','c-phonics-pop':'pop','c-phonics-train':'train','c-phonics-falling':'falling','c-phonics-basket':'basket','c-phonics-echo':'echo'};
+  const cNativeWeek=()=>data?.nativeGames?.C?.weeks?.[String(lesson?.week)];
+  const cNativeRoutes=Object.fromEntries([['picture-hunt','wonder-world'],['mistakes','wonder-world'],['path','wonder-world'],['coloring','wonder-world'],['maze','puzzle-park'],['numbers','puzzle-park'],['picture-puzzle','puzzle-park'],['pattern','puzzle-park'],['collect','puzzle-park'],['arithmetic','puzzle-park'],['abc','phonics-games']].map(([kind,world])=>['c-game-'+kind,{route:'c-game-'+kind,kind,world,title:kind.split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join(' '),iconKey:'c-native-game-icon-'+kind+'-m9'}]));
+  const cNativeRow=activity=>cNativeWeek()?.menu?.find(item=>item.route===activity)||cNativeRoutes[activity];
+  const cGameReady=activity=>{const kind=cPhonicsRoutes[activity],week=data?.phonics?.C?.weeks?.[String(lesson?.week)],row=cNativeRow(activity);return kind?week?.sourceVerified===true&&!!window.M10CPhonics?.mount&&!!window.M10CPhonicsTemplates:!!row&&!!window.M10CNativeGames?.mount&&window.M10CNativeGames.ready(cNativeWeek(),row.kind)===true;};
+  const cNativeWorld=activity=>cPhonicsRoutes[activity]?'phonics-games':cNativeRow(activity)?.world||'wonder-world';
+  const cOwnLifecycle=()=>route?.level==='C'&&(!!cPhonicsRoutes[route.activity]||!!cNativeRow(route.activity)||['memory','c-game-picture','c-game-pick'].includes(route.activity)||/^lesson-[2-5]$/.test(route.activity));
   const cGameWeek = () => data?.games?.C?.weeks?.[String(lesson?.week)];
   const cWordRounds = () => data?.wordBuilder?.C?.[String(lesson?.week)]||[];
   const cGameWorldFor = activity => activity==='c-game-compare'?'puzzle-park':activity==='c-game-words'?'phonics-games':'wonder-world';
   const cSourceGameRoutes = {'c-game-wheel':'wheel','c-game-picture':'picture-match','c-game-pick':'pick-right','c-game-compare':'count-compare'};
   const aSourceGameRoutes = {'a-game-wheel':'wheel','a-game-picture':'picture-match','a-game-pick':'pick-right'};
   const aAdventureRoutes = {'a-game-hunt':{kind:'picture-hunt',world:'wonder-world'},'a-game-path':{kind:'path',world:'wonder-world'},'a-game-maze':{kind:'maze',world:'puzzle-park'},'a-game-puzzle':{kind:'picture-puzzle',world:'puzzle-park'}};
+  const aRemainingRoutes = {'a-game-coloring':'coloring','a-game-numbers':'numbers','a-game-collect':'collect','a-game-arithmetic':'arithmetic','a-game-pattern':'pattern','a-game-mistakes':'mistakes'};
+  const aPhonicsRoutes = {'a-phonics-first':'find-letter','a-phonics-build':'build-word','a-phonics-maze':'letter-maze','a-phonics-picture':'picture-match','a-phonics-falling':'falling','a-phonics-basket':'basket','a-phonics-echo':'echo','a-game-abc':'abc'};
+  const bPhonicsRoutes = {'b-phonics-first':'find-word','b-phonics-build':'build-word','b-phonics-maze':'letter-maze','b-phonics-picture':'picture-match','b-phonics-falling':'falling','b-phonics-basket':'basket','b-phonics-echo':'echo'};
+  const bGameRoutes = {memory:'memory','b-game-wheel':'wheel','b-game-picture':'picture-match','b-game-pick':'pick-right','b-game-hunt':'picture-hunt','b-game-mistakes':'mistakes','b-game-path':'path','b-game-coloring':'coloring','b-game-maze':'maze','b-game-numbers':'numbers','b-game-puzzle':'picture-puzzle','b-game-pattern':'pattern','b-game-collect':'collect','b-game-arithmetic':'arithmetic','b-game-abc':'abc',...bPhonicsRoutes};
+  const bGameWeek = () => data?.games?.B?.weeks?.[String(lesson?.week)];
+  const bGameWorldFor = activity => data?.gameUI?.B?.menu?.find(item=>item.route===activity)?.world||'wonder-world';
+  const bGameReady = activity => !!bGameRoutes[activity]&&(bPhonicsRoutes[activity]?data?.phonics?.B?.weeks?.[String(lesson?.week)]?.sourceVerified===true&&!!window.M10BPhonics?.mount&&!!window.M10BPhonicsTemplates:window.M10BGames?.ready(bGameWeek(),bGameRoutes[activity])===true&&(activity!=='b-game-abc'||data?.phonics?.B?.weeks?.[String(lesson?.week)]?.sourceVerified===true));
+  const aGameWorldFor = activity => aPhonicsRoutes[activity]?'phonics-games':activity==='a-game-coloring'||activity==='a-game-mistakes'?'wonder-world':aAdventureRoutes[activity]?.world||'puzzle-park';
+  const aGameReady = activity => {
+    if(activity==='a-game-numbers'||activity==='a-game-abc'){const week=String(lesson?.week),kind=activity==='a-game-abc'?'abc':'numbers';return !!data?.games?.A?.connect?.weeks?.[week]?.[kind]&&!!(kind==='abc'?data?.phonics?.A?.weeks?.[week]:data?.games?.A?.remaining?.weeks?.[week]?.numbers);}
+    if(aPhonicsRoutes[activity])return !!data?.phonics?.A?.weeks?.[String(lesson?.week)];
+    if(aRemainingRoutes[activity]){const pack=data?.games?.A?.remaining?.weeks?.[String(lesson?.week)],kind=aRemainingRoutes[activity];return !!pack?.[kind]&&(kind!=='mistakes'||pack.mistakes.reviewed===true);}
+    return activity==='memory'||!!aSourceGameRoutes[activity]||!!aAdventureRoutes[activity];
+  };
+  const phonicsLessonVideo = () => data?.phonics?.[lesson?.level]?.videos?.[String(lesson?.week)];
+  const conversationWeek = () => data?.conversation?.[lesson?.week];
+  const tprWeek = () => data?.tpr?.[lesson?.level]?.[lesson?.week];
+  const currentPending = () => {
+    const pending=(lesson?.pending||[]).filter(item=>
+      (item!=='Selected Reading video and cover'||!data?.readingVideos?.[lesson.level]?.[lesson.week])&&
+      (item!=='Conversation video'||!conversationWeek())&&
+      (item!=='TPR clips'||!tprWeek()?.length));
+    if(lesson?.level==='C'&&data?.els?.C)return ['Finished lesson videos','Approved voice recordings','Owner review of current artwork'];
+    if(lesson?.level==='B'&&data?.phonics?.B)return [...pending.filter(item=>!['Month 10 phonics source','Month 10 Math source','Fresh monthly artwork'].includes(item)),...(phonicsLessonVideo()?[]:['Finished long-i phonics lesson video']),'Owner review of new Cave Explorer artwork'];
+    if(lesson?.level!=='A'||!data?.phonics?.A)return pending;
+    return [...pending.filter(item=>!['Month 10 phonics source','Month 10 Math source'].includes(item)),...(phonicsLessonVideo()?[]:['Finished S/T phonics lesson video'])];
+  };
   const aGameWeek = () => data?.games?.A?.weeks?.[String(lesson?.week)];
+  const configureAReward = () => {if(!['A','B'].includes(route?.level))return;const key=data?.gameUI?.[route.level]?.reward?.imageKey,asset=key&&assets.get(key);if(asset)window.M10ARewards?.configure?.({clipURL:new URL(asset.path.replace(/^apps\//,''),BASE).href});};
   const aRecordingOptions = () => ({speak:(text,end)=>speak(text,end,{localOnly:true}),mute:()=>mute({keepARowPlayback:true}),onRecordStart:mute,onRecordingChange:active=>{recordingActive=active;document.body.classList.toggle('voice-recording',active);}});
   const aReward = root => window.M10ARewards.coordinator({root,cancelSpeech:mute,isSpeaking:()=>!!currentUtterance,isRecording:()=>recordingActive});
   const isExtraPractice = () => route?.activity?.startsWith('practice-lesson-');
   const literacyOpeningOffset = () => lesson.level==='A'&&lesson.literacyPages?.length?1:0;
-  const literacyPageCount = () => !isExtraPractice()&&lesson.literacyPages?.length?lesson.literacyPages.length+literacyOpeningOffset():lesson.level==='C'?5:2+Math.ceil(practiceDeck().length/2)*2;
+  const literacyPageCount = () => lesson.level==='C'&&data?.els?.C?5:!isExtraPractice()&&lesson.level==='B'&&data?.weekActivities?.B?.[lesson.week]?.literacy?data.weekActivities.B[lesson.week].literacy.pageCount:!isExtraPractice()&&lesson.literacyPages?.length?lesson.literacyPages.length+literacyOpeningOffset():lesson.level==='C'?5:2+Math.ceil(practiceDeck().length/2)*2;
   const literacyPageHref = page => isExtraPractice()?`#practice-lesson-${page-2}`:`#lesson-${page}`;
   const literacyExit = () => isExtraPractice()?'#extra-practice':'#card-literacy';
   const button = (name,text,attrs='',classes='')=>`<button class="btn ${classes}" ${attrs}>${icon(name)}${text}</button>`;
@@ -134,10 +192,11 @@
     el(`[data-line="${i}"]`)?.classList.add('active');
   }
   function feedback(text,cls=''){const e=el('#feedback');if(e){e.textContent=text;e.className=`feedback ${cls}`;}}
-  const currentSourceRefs = () => lesson?.level==='C'&&['speech-cards','todays-speech'].includes(route.activity)&&lesson.speechTopics?.length
+  const cElsRefs = () => {const week=data?.els?.C?.weeks?.[String(lesson?.week)],pages=week?.pages||[],refs=pages.flatMap(p=>p.sourceRefs||[]);return[{bookId:'m10-c-els-k10',pdfPages:[...new Set(refs.map(r=>r.pdfPage))].sort((a,b)=>a-b)}];};
+  const currentSourceRefs = () => lesson?.level==='C'&&data?.els?.C&&(/^lesson-/.test(route.activity)||['cards','writing'].includes(route.activity))?cElsRefs():lesson?.level==='C'&&['speech-cards','todays-speech'].includes(route.activity)&&lesson.speechTopics?.length
     ? [{bookId:lesson.speechTopics[0].bookId,pdfPages:[...new Set([...lesson.speechCards.map(card=>card.pdfPage),...lesson.speechTopics.map(topic=>topic.pdfPage)])].sort((a,b)=>a-b)}]
     : lesson?.sourceRefs||[];
-  const teacherInfo = () => `<details class="teacher-details"><summary>For teachers · preview & sources</summary><div class="teacher-body"><p><strong>Local Month 10 build.</strong> Book picture crops are study references. ${route.level==='A'?'New Park Ranger week and GP Friends selector artwork is installed for owner review.':route.level==='C'&&data?.selectorArt?.C?'New Level C weekly and GP Friends selector artwork is installed for owner review. Owner approval is pending.':'Fresh monthly selector artwork is pending.'} New activity artwork has its own candidate/review state. Approved recordings and finished dialogue clips are pending. Listen uses the device’s English preview voice; it is not an approved actor recording or phoneme model.</p><p>${lesson?`Level ${lesson.level} · Week ${lesson.week}. ${lesson.weekStatus==='provisional-book-block-sequence'?'A/B weekly grouping is provisional until the complete source set is reviewed.':'C follows the printed source weeks.'}`:'A/B weekly grouping is provisional. C follows the printed source weeks.'}</p>${lesson?`<p><strong>Source pages:</strong> ${currentSourceRefs().map(r=>`${esc(r.bookId)} · PDF ${r.pdfPages.join(', ')}`).join('; ')}</p><p><strong>Pending:</strong> ${lesson.pending.map(esc).join(' · ')}</p>`:''}<p>Recordings stay temporary in this page and are never uploaded. Changing the speaking prompt or leaving the activity clears the recording and releases the microphone. Device speech services may vary by browser. This preview has not been certified on physical phones.</p><p>Normal supplied videos will use Stream; approved images/audio will use R2. No prior-month videos, reports or media libraries are installed here. The numbered Level A activities follow the current Month 10 book activity map. Week 1 includes its actual interview, word map, National parks picture placement and exact key-sentence cards. Each animal-home activity shows its current artwork/interaction state; a local candidate is not owner approval. Word-derived matching/tracing and sentence variations are optional Extra Practice.</p></div></details>`;
+  const teacherInfo = () => `<details class="teacher-details"><summary>For teachers · preview & sources</summary><div class="teacher-body"><p><strong>Local Month 10 build.</strong> Book picture crops are study references. ${route.level==='A'?'New Park Ranger week and GP Friends selector artwork is installed for owner review.':route.level==='C'&&data?.selectorArt?.C?'New Level C weekly and GP Friends selector artwork is installed for owner review. Owner approval is pending.':'Fresh monthly selector artwork is pending.'} New activity artwork has its own candidate/review state. Approved recordings and finished dialogue clips are pending. Listen uses the device’s English preview voice; it is not an approved actor recording or phoneme model.</p><p>${lesson?`Level ${lesson.level} · Week ${lesson.week}. ${lesson.weekStatus==='provisional-book-block-sequence'?'A/B weekly grouping is provisional until the complete source set is reviewed.':lesson.level==='C'&&data?.els?.C?'ELS follows the source book blocks; weekly grouping is a teaching adaptation.':'C follows the printed source weeks.'}`:'A/B weekly grouping is provisional. C follows the printed source weeks.'}</p>${lesson?`<p><strong>Source pages:</strong> ${currentSourceRefs().map(r=>`${esc(r.bookId)} · PDF ${r.pdfPages.join(', ')}`).join('; ')}</p><p><strong>Pending:</strong> ${currentPending().map(esc).join(' · ')}</p>`:''}<p>Recordings stay temporary in this page and are never uploaded. Changing the speaking prompt or leaving the activity clears the recording and releases the microphone. Device speech services may vary by browser. This preview has not been certified on physical phones.</p><p>Normal supplied videos will use Stream; approved images/audio will use R2. ${route.level==='A'?'The generic completion movie follows the same evergreen reward used by Month9. Teaching activities and lesson films use Month10 content.':'No prior-month videos, reports or media libraries are installed here.'} The numbered Level A activities follow the current Month 10 book activity map. Week 1 includes its actual interview, word map, National parks picture placement and exact key-sentence cards. Each animal-home activity shows its current artwork/interaction state; a local candidate is not owner approval. Word-derived matching/tracing and sentence variations are optional Extra Practice.</p></div></details>`;
   function frame(content){
     const isWeeklySelector=!lesson;
     const isLessonSelector=!!lesson&&(!route.activity||route.activity.startsWith('card-'));
@@ -147,21 +206,21 @@
     if(lesson?.level==='C'&&/^lesson-[1-5]$/.test(route.activity))document.body.classList.add('m10-c-literacy-route');
     document.body.dataset.level=route.level;
     delete document.body.dataset.gameCategory;
-    const cWorld=['A','C'].includes(route.level)&&['games','wonder-world','phonics-games','puzzle-park'].includes(route.activity),nativeLauncher=['reading','phonics'].includes(route.activity),cMemory=route.level==='C'&&(route.activity==='memory'||route.activity==='c-game-words'||!!cSourceGameRoutes[route.activity]),aGame=route.level==='A'&&(route.activity==='memory'||!!aSourceGameRoutes[route.activity]||!!aAdventureRoutes[route.activity]);
+    const cWorld=['A','B','C'].includes(route.level)&&['games','wonder-world','phonics-games','puzzle-park'].includes(route.activity),nativeLauncher=['reading','phonics'].includes(route.activity),cMemory=route.level==='C'&&(route.activity==='memory'||route.activity==='c-game-words'||!!cSourceGameRoutes[route.activity]||!!cPhonicsRoutes[route.activity]||!!cNativeRow(route.activity)),aGame=route.level==='A'&&(route.activity==='memory'||!!aSourceGameRoutes[route.activity]||!!aAdventureRoutes[route.activity]||!!aRemainingRoutes[route.activity]||!!aPhonicsRoutes[route.activity]),bGameRoute=route.level==='B'&&!!bGameRoutes[route.activity];
     if(cWorld&&lesson.level==='A')document.body.classList.add('m10-a-game-list-route');
-    const mainClass=isWeeklySelector?'shell weekly-selector-shell':isLessonSelector?'week-home-shell':cWorld?'game-list-shell':nativeLauncher?'m10-native-launcher-host':cMemory?'m10-c-memory-shell':aGame?'m10-a-game-shell':'shell';
+    const mainClass=isWeeklySelector?'shell weekly-selector-shell':isLessonSelector?'week-home-shell':cWorld?'game-list-shell':nativeLauncher?'m10-native-launcher-host':cMemory?'m10-c-memory-shell':aGame?'m10-a-game-shell':bGameRoute?'m10-b-game-shell':'shell';
     const extraPage=route.activity.match(/^practice-lesson-(\d+)$/);
     const page=extraPage?Number(extraPage[1])+2:Number(route.activity.match(/^lesson-(\d+)$/)?.[1]||0);
     const total=page?(typeof literacyPageCount==='function'?literacyPageCount():6):0;
     const stepper=page?`<a class="gp-navigation__previous" href="${page===(extraPage?3:1)?literacyExit():literacyPageHref(page-1)}" aria-label="Previous page">← <span>Previous</span></a><a class="gp-navigation__next" href="${page===total?literacyExit():literacyPageHref(page+1)}" aria-label="Next page"><span>Next</span> →</a>`:'';
     const context=cSectionReturn(),sectionNav=context?`<a class="gp-navigation__section" href="${esc(context.href)}" aria-label="${esc(context.label)}" title="${esc(context.label)}"><span class="gp-navigation__icon" aria-hidden="true">←</span><span>${esc(context.label)}</span></a>`:'';
-    const activity=route.activity,phonicsContext=cPhonicsOrigin()&&['phonics-games','word-practice','match','place','memory','c-game-words'].includes(activity);
+    const activity=route.activity,phonicsContext=cPhonicsOrigin()&&(['phonics-games','word-practice','match','place','memory','c-game-words'].includes(activity)||(route.level==='A'&&!!aPhonicsRoutes[activity])||(route.level==='B'&&(!!bPhonicsRoutes[activity]||activity==='b-game-abc'))||(route.level==='C'&&(!!cPhonicsRoutes[activity]||activity==='c-game-abc')));
     const literacyContext=/^(?:lesson-\d+|page[12]|cards|practice-cards|speech-cards|c-tpr-cards|todays-speech|song|conversation|practice-lesson-\d+)$/.test(activity);
-    const gameContext=['games','wonder-world','phonics-games','puzzle-park','memory','match','place','word-practice','c-game-words',...Object.keys(cSourceGameRoutes),...Object.keys(aSourceGameRoutes),...Object.keys(aAdventureRoutes)].includes(activity);
+    const gameContext=['games','wonder-world','phonics-games','puzzle-park','memory','match','place','word-practice','c-game-words',...Object.keys(cSourceGameRoutes),...Object.keys(aSourceGameRoutes),...Object.keys(aAdventureRoutes),...Object.keys(aRemainingRoutes),...Object.keys(aPhonicsRoutes),...Object.keys(bGameRoutes),...Object.keys(cPhonicsRoutes),...Object.keys(cNativeRoutes)].includes(activity);
     const weekCard=phonicsContext?'phonics':literacyContext?'literacy':['reading','phonics'].includes(activity)?activity:gameContext?'games':'';
     const weekHref=lesson?link(route.level,lesson.week,weekCard?'card-'+weekCard:''):link(route.level);
     const weekNav=route.level==='C'&&isWeeklySelector?'':`<a class="gp-navigation__week" href="${weekHref}" aria-label="Week Home" title="Week Home"><span class="gp-navigation__icon" aria-hidden="true">📅</span><span>Week Home</span></a>`;
-    const logoBar=cWorld||cMemory||aGame?'':`<div class="site-logo-bar"><img src="${new URL('assets/ui/giiip-eis-logo.webp',BASE).href}" width="108" height="108" alt="GIIIP EIS logo"></div>`;
+    const logoBar=cWorld||cMemory||aGame||bGameRoute?'':`<div class="site-logo-bar"><img src="${new URL('assets/ui/giiip-eis-logo.webp',BASE).href}" width="108" height="108" alt="GIIIP EIS logo"></div>`;
     app.innerHTML=`${logoBar}<nav class="gp-navigation" aria-label="Lesson navigation"><a class="gp-navigation__skip" href="#main">Skip to activity</a><div class="gp-navigation__links"><a class="gp-navigation__main" href="${link(route.level)}" aria-label="Main Home" title="Main Home"><span class="gp-navigation__icon" aria-hidden="true">🏠</span><span>Main Home</span></a>${weekNav}${sectionNav}</div><div class="gp-navigation__stepper">${stepper}</div></nav><main class="${mainClass}" id="main">${content}</main>`;
     els('[data-say]').forEach(b=>b.addEventListener('click',()=>speak(b.dataset.say)));
     el('.gp-navigation__skip')?.addEventListener('click',event=>{event.preventDefault();const main=el('#main');if(main){main.tabIndex=-1;main.focus({preventScroll:true});main.scrollIntoView({block:'start'});}});
@@ -175,8 +234,12 @@
   }
   function home(){
     const info=displayLevel(route.level), weeks=data.lessons.filter(l=>l.level===route.level);
+    const portalUrl=data.gpEnglishReturnLinks?.[route.level];
+    const portalLink=portalUrl
+      ? `<a class="gp-eis-link" href="${esc(portalUrl)}">🏫 Go to GP English</a>`
+      : '<button class="gp-eis-link" disabled title="Month 10 GP English destination pending">🏫 Go to GP English</button>';
     const decorations=route.level==='A'?[monthlyArt('heading-tree'),monthlyArt('heading-landscape')]:route.level==='B'?['🔦','💎']:['📚','✏️'];
-    frame(`<p class="month-label center">Month 10 · Level ${route.level} · ${esc(info.name)}</p><div class="gp-eis-link-row"><button class="gp-eis-link" disabled title="Month 10 GP English destination pending">🏫 Go to GP English</button></div><header class="hero center"><div class="hero-row"><span class="weekly-title-icon" aria-hidden="true">${decorations[0]}</span><h1 class="title">Choose a Week</h1><span class="weekly-title-icon" aria-hidden="true">${decorations[1]}</span></div><p class="subtitle">${esc(info.intro)}</p></header><nav class="week-grid" aria-label="Choose a week">${weeks.map((l,i)=>`<a class="week-card ${['orange','red','yellow','green'][i]}" href="${link(l.level,l.week,'card-literacy')}" aria-label="Week ${l.week} — ${esc(displayWeekTitle(l))}"><span class="week-card__inner">${weekArt(l)}<strong>Week ${l.week}</strong><span class="week-card__lesson">${esc(displayWeekTitle(l))}</span></span></a>`).join('')}</nav>`);
+    frame(`<p class="month-label center">Month 10 · Level ${route.level} · ${esc(info.name)}</p><div class="gp-eis-link-row">${portalLink}</div><header class="hero center"><div class="hero-row"><span class="weekly-title-icon" aria-hidden="true">${decorations[0]}</span><h1 class="title">Choose a Week</h1><span class="weekly-title-icon" aria-hidden="true">${decorations[1]}</span></div><p class="subtitle">${esc(info.intro)}</p></header><nav class="week-grid" aria-label="Choose a week">${weeks.map((l,i)=>`<a class="week-card ${['orange','red','yellow','green'][i]}" href="${link(l.level,l.week,'card-literacy')}" aria-label="Week ${l.week} — ${esc(displayWeekTitle(l))}"><span class="week-card__inner">${weekArt(l)}<strong>Week ${l.week}</strong><span class="week-card__lesson">${esc(displayWeekTitle(l))}</span></span></a>`).join('')}</nav>`);
     const choices=document.createElement('div');choices.className='selection-choices';const grid=el('.week-grid');grid.before(choices);choices.append(el('.gp-eis-link-row'),el('header.hero'),grid);
   }
   function weekHome(){
@@ -201,20 +264,42 @@
     const version=epoch;document.fonts?.ready.then(()=>{if(version===epoch&&track.isConnected)restore();});restore();
   }
   const tool = (key,ic,title,desc,ready=true)=>ready?`<a class="tool-card" id="tool-${key}" href="#${key}"><span class="tool-icon">${icon(ic)}</span><span><strong>${title}</strong><small>${desc}</small></span></a>`:`<div class="tool-card pending-card" aria-disabled="true"><span class="tool-icon">${icon('lock')}</span><span><strong>${title}</strong><small>${desc}</small></span></div>`;
+  function bindReadingVideo(host,dispose){
+    const player=el('video.reading-story-video',host);
+    if(!player)return dispose;
+    const pause=()=>player.pause();
+    const pauseForBook=event=>{
+      if(event.target.closest('[data-reading-scene-open], [data-c-reading-open], [data-c-reading-listen], [data-book-page], [data-c-reading-section]'))pause();
+    };
+    const pauseWhenHidden=()=>{if(document.hidden)pause();};
+    player.addEventListener('play',mute);
+    host.addEventListener('click',pauseForBook,true);
+    document.addEventListener('visibilitychange',pauseWhenHidden);
+    return ()=>{
+      pause();
+      player.removeEventListener('play',mute);
+      host.removeEventListener('click',pauseForBook,true);
+      document.removeEventListener('visibilitychange',pauseWhenHidden);
+      dispose();
+    };
+  }
   function cLessonLauncher(category){
+    const readingMedia=category==='reading'&&data?.readingVideos?.[lesson.level]?.[lesson.week];
+    const story=readingMedia?`<section class="lesson-launch-card m10-reading-story" aria-label="Reading story"><div class="reading-video-shell">${window.M10LessonLauncher.videoMarkup({src:staticPicture(readingMedia.src),poster:staticPicture(readingMedia.poster)},`Level ${lesson.level} Week ${lesson.week} Reading video: ${readingMedia.title}`,'Open the Reading story video')}</div><h2>${esc(readingMedia.title)}</h2></section>`:'';
       if(category==='reading'&&lesson.level==='C'&&window.M10CReading){
         const week=data?.cReading?.C?.weeks?.[String(lesson.week)];
         if(week){
-          frame(window.M10CReading.markup({week,img}));
-          const activity=window.M10CReading.mount({host:el('#main'),week,img,say:(text,end)=>speak(text,end,{localOnly:true}),cancelSpeech:mute});
-          activeCleanup=()=>activity();return;
+          frame(window.M10CReading.markup({week,img,story}));
+          const host=el('#main');
+          const activity=window.M10CReading.mount({host,week,img,say:(text,end)=>speak(text,end,{localOnly:true}),cancelSpeech:mute});
+          activeCleanup=bindReadingVideo(host,activity);return;
         }
       }
     if(category==='reading'&&['A','B'].includes(lesson.level)&&window.M10ReadingBook){
       const book=data?.readingBooks?.[lesson.level]?.weeks?.[String(lesson.week)];
       const pack=data?.readingScenes?.[lesson.level]?.weeks?.[String(lesson.week)];
       if(book){
-        frame(window.M10ReadingBook.markup({book,img}));
+        frame(window.M10ReadingBook.markup({book,img,story}));
           const host=el('#main');let activity=null,sceneEpoch=0,closed=false;
           const pagePack=page=>pack?.pageScenes?.[String(page.pdfPage)]||(pack?.source?.pdfPage===page.pdfPage?pack:null);
           const view=window.M10ReadingBook.bind({host,book,pack:pagePack(book.pages[book.defaultPageIndex]),img,onPageChange:activate});
@@ -227,13 +312,19 @@
             }
           }
           activate(book.pages[book.defaultPageIndex]);
-          activeCleanup=()=>{closed=true;sceneEpoch++;view.dispose();activity?.();};return;
+          activeCleanup=bindReadingVideo(host,()=>{closed=true;sceneEpoch++;view.dispose();activity?.();});return;
       }
     }
     if(window.M10LessonLauncher){
       // Previous question packs remain archived data; the owner changed the
       // primary Reading format to book-scene activities from Month10 onward.
-      frame(window.M10LessonLauncher.markup({category,level:lesson.level,week:lesson.week,gamesHref:cActivityHref('phonics-games','phonics'),readingReady:false}));
+      const media=category==='phonics'&&phonicsLessonVideo();
+      const video=media?{src:staticPicture(media.src),poster:staticPicture(media.poster)}:undefined;
+      frame(window.M10LessonLauncher.markup({category,level:lesson.level,week:lesson.week,gamesHref:cActivityHref('phonics-games','phonics'),readingReady:false,video}));
+      if(video){
+        const player=el('video.reading-story-video');
+        activeCleanup=()=>player?.pause();
+      }
       return;
     }
     const reading=category==='reading',title=reading?'Reading':'Phonics';
@@ -324,19 +415,22 @@
     frame(`${activityTitle('Page 2 · Picture words','Tap a picture. Listen and say the word.')}<section class="stage"><div class="picture-grid">${lesson.cards.map(c=>`<button class="picture-tile" data-say="${esc(c.label)}">${img(c.imageKey,c.label)}<strong>${esc(c.label)}</strong>${icon('sound')}</button>`).join('')}</div></section><div class="stage-footer"><a class="btn" href="#page1">${icon('back')} Page 1</a><a class="btn primary" href="#cards">Flashcards ${icon('arrow')}</a></div>`);
   }
   function cFlashcards(initialSource='literacy'){
-    frame('<div id="m10-c-flashcards"></div>');
-    activeCleanup=window.M10LevelC.mountFlashcards({lesson,speechDisplayCards:data.speechDisplay?.[lesson.level]?.[lesson.week],root:el('#m10-c-flashcards'),assets,base:BASE,speak:(text,onEnd)=>speak(text,onEnd,{localOnly:true}),mute,initialSource,onSourceChange:source=>{
+    frame('<div id="m10-c-flashcards"></div><div id="m10-c-grammar-models"></div>');
+    const cardLesson=window.M10CELSCardModels.lessonView(lesson);
+    const disposeCards=window.M10LevelC.mountFlashcards({lesson:cardLesson,speechDisplayCards:data.speechDisplay?.[lesson.level]?.[lesson.week],root:el('#m10-c-flashcards'),assets,base:BASE,speak:(text,onEnd)=>speak(text,onEnd,{localOnly:true}),mute,initialSource,onSourceChange:source=>{
       route.activity=source==='speech'?'speech-cards':source==='tpr'?'c-tpr-cards':'cards';
       const url=new URL(location.href);url.hash=route.activity;history.replaceState(history.state,'',url);
       const notes=el('.m10-teacher-wrap');if(notes)notes.innerHTML=teacherInfo();
     }});
+    const disposeModels=window.M10CELSCardModels.mount({host:el('#m10-c-grammar-models'),cardRoot:el('#m10-c-flashcards'),lesson,speak:(text,end)=>speak(text,end,{localOnly:true}),mute});
+    activeCleanup=()=>{disposeModels();disposeCards();};
   }
   function cards(mode='cards'){
     if(mode==='cards'&&lesson.level==='C'){cFlashcards('literacy');return;}
     if(mode==='cards'&&window.M10Flashcards){
       frame(`<header class="hero center"><p class="month-label">Month 10 · Level ${lesson.level} · Week ${lesson.week}</p><h1 class="title">${esc(displayWeekTitle(lesson))}</h1><p class="note">Tap a flashcard to hear its word and sentence.</p>${lesson.level==='C'&&lesson.speechCards?.length?'<div class="actions"><a class="primary" href="#speech-cards">💬 Speech Book</a><a class="primary" href="#todays-speech">Today’s Speech</a></div>':''}</header><div id="m9-flashcards"></div>`);
       const disposeCards=window.M10Flashcards.mount({lesson,assets,base:BASE,speak,mute});
-      const disposeTPR=lesson.level==='A'&&window.M10AMedia?window.M10AMedia.mount({root:el('[data-panel="tpr"]'),kind:'tpr',week:lesson.week,base:BASE,returnHref:cLiteracyReturn().href}):()=>{};
+      const disposeTPR=lesson.level==='A'&&window.M10AMedia?window.M10AMedia.mount({root:el('[data-panel="tpr"]'),kind:'tpr',week:lesson.week,base:BASE,returnHref:cLiteracyReturn().href,items:tprWeek()}):()=>{};
       activeCleanup=()=>{disposeTPR();disposeCards();};return;
     }
     const isPhonics=mode==='word-practice',isWriting=mode==='writing';
@@ -401,8 +495,16 @@
   function cleanupAudio(){mute();recordingActive=false;document.body.classList.remove('voice-recording');recordingToken++;recorderCleanup();recorderCleanup=()=>{};if(audioURL){URL.revokeObjectURL(audioURL);audioURL=null;}}
   function renderActivity(a){
     activeCleanup();activeCleanup=()=>{};
+    if(lesson.level==='C'&&data?.els?.C){
+      const legacy=/^practice-lesson-(\d+)$/.exec(a);
+      const target=['sentences','speak','writing'].includes(a)?'lesson-3':a==='extra-practice'?'lesson-2':legacy?'lesson-'+(Number(legacy[1])%2?2:3):a==='place'?'reading':a==='match'?'c-game-picture':null;
+      if(target){location.hash=target;return;}
+    }
+    if(lesson.level==='B'&&bGameRoutes[a]){bGame(a);return;}
     if(lesson.level==='A'&&aSourceGameRoutes[a]){aSourceGame(a);return;}
     if(lesson.level==='A'&&aAdventureRoutes[a]){aAdventure(a);return;}
+    if(lesson.level==='A'&&(aRemainingRoutes[a]||aPhonicsRoutes[a])){aAdditionalGame(a);return;}
+    if(lesson.level==='C'&&(cPhonicsRoutes[a]||cNativeRow(a))){cAdditionalGame(a);return;}
     if(lesson.level==='C'&&(a==='c-game-words'||cSourceGameRoutes[a])){cSourceGame(a);return;}
     if(lesson.level==='C'&&['cards','speech-cards','c-tpr-cards'].includes(a)){cFlashcards(a==='speech-cards'?'speech':a==='c-tpr-cards'?'tpr':'literacy');return;}
     if(lesson.level==='C'&&a==='todays-speech'&&lesson.speeches?.length){
@@ -435,13 +537,44 @@
   function pendingVideo(title,detail){return `<section class="m10-media-pending"><div>${icon('play')}<h2>${title}</h2><p>${detail}</p><span class="reserved-tag">Video pending</span></div></section>`;}
   function literacyPage(page,adaptedPractice=false){
     if(!adaptedPractice&&page===1){
-      frame(`${literacyHeader(page)}<section class="card literacy-video-card" id="lesson-focus" data-korean-dub="${esc(lesson.id)}" aria-label="Korean dubbed lesson video"><h2>Korean dubbed video</h2><div class="literacy-video-placeholder" role="status"><div><span aria-hidden="true">🎬</span><strong>Video coming soon</strong><p>The Korean-dubbed opening video will appear here when it is ready.</p></div></div></section>`);return;
+      const dub=data?.koreanDubs?.[lesson.level]?.[lesson.week];
+      const label=`Level ${lesson.level} Month 10 Week ${lesson.week} Korean dubbed lesson video`;
+      const video=dub
+        ? `<video data-stream-lesson class="literacy-opening-video" controls playsinline preload="metadata" width="1920" height="1080" data-original-source="${esc(staticPicture(dub.src))}" poster="${esc(staticPicture(dub.poster))}" aria-label="${esc(label)}"></video>`
+        : '<div class="literacy-video-placeholder" role="status"><div><span aria-hidden="true">🎬</span><strong>Video coming soon</strong><p>The Korean-dubbed opening video will appear here when it is ready.</p></div></div>';
+      frame(`${literacyHeader(page)}<section class="card literacy-video-card" id="lesson-focus" data-korean-dub="${esc(lesson.id)}" aria-label="Korean dubbed lesson video"><h2>Korean dubbed video</h2>${video}</section>`);
+      if(dub){
+        const player=el('.literacy-opening-video');
+        const pauseWhenHidden=()=>{if(document.hidden)player.pause();};
+        document.addEventListener('visibilitychange',pauseWhenHidden);
+        activeCleanup=()=>{document.removeEventListener('visibilitychange',pauseWhenHidden);player.pause();};
+      }
+      return;
+    }
+    if(!adaptedPractice&&lesson.level==='C'&&page>=2&&data?.els?.C){
+      frame(`${literacyHeader(page)}<div id="m10-c-els"></div>`);
+      const root=el('#m10-c-els'),version=epoch;let disposed=false,reward=()=>{};
+      const dispose=window.M10CELS.mount({root,page,week:data.els.C.weeks[String(lesson.week)],lesson,assets,base:BASE,speak:(text,end)=>speak(text,end,{localOnly:true}),mute,onRecordStart:mute,onRecordingChange:active=>{if(!disposed){recordingActive=active;document.body.classList.toggle('voice-recording',active);}},onComplete:done=>{if(!disposed)root.dataset.complete=String(!!done);},onReward:()=>{if(disposed||version!==epoch||document.hidden)return;reward();reward=window.M10CRewards.show({cancelSpeech:mute,returnFocus:document.activeElement});}});
+      activeCleanup=()=>{disposed=true;reward();dispose();recordingActive=false;document.body.classList.remove('voice-recording');};return;
     }
     if(!adaptedPractice&&lesson.level!=='C'&&page===2){
-      const mainInterviewVideos=lesson.level==='A'?(data?.weekActivities?.A?.[lesson.week]?.interviewVideos||[]):(lesson.literacyVideos||[]);
+      const mainInterviewVideos=['A','B'].includes(lesson.level)?(data?.weekActivities?.[lesson.level]?.[lesson.week]?.interviewVideos||[]):(lesson.literacyVideos||[]);
       const pending='<section class="card ees-player-card" id="lesson-focus" aria-label="Sentence videos"><div class="ees-video-shell"><div class="m10-video-empty" role="status"><span aria-hidden="true">🎬</span><h2>Sentence videos coming soon</h2></div></div></section>';
       frame(`${literacyHeader(page)}${mainInterviewVideos.length?'<div id="m10-sentence-videos"></div>':pending}<div class="ees-continue"><a class="primary" href="${literacyPageHref(page+1)}">Next Activity →</a></div>`);
-      if(mainInterviewVideos.length&&window.M10LiteracyVideos)activeCleanup=window.M10LiteracyVideos.mount({root:el('#m10-sentence-videos'),items:mainInterviewVideos,base:BASE,assets,showReviewState:false});return;
+      if(mainInterviewVideos.length&&window.M10LiteracyVideos){
+        const games=window.M10Page2Content?.[lesson.level]?.[lesson.week];
+        const practice=games?{level:lesson.level,games,say:text=>speak(text,null,{localOnly:true}),mute}:undefined;
+        activeCleanup=window.M10LiteracyVideos.mount({root:el('#m10-sentence-videos'),items:mainInterviewVideos,base:BASE,assets,showReviewState:false,practice});
+      }
+      return;
+    }
+    if(!adaptedPractice&&lesson.level==='B'&&page>=3&&data?.weekActivities?.B?.[lesson.week]?.literacy){
+      const sourcePage=data.weekActivities.B[lesson.week].literacy.pages[page-1];
+      frame(`${literacyHeader(page)}<div id="m10-b-literacy"></div>`);
+      if(!window.M10BLiteracy)throw new Error('Level B Literacy is not loaded.');
+      const root=el('#m10-b-literacy'),version=epoch;let reward=()=>{},disposed=false;
+      const dispose=window.M10BLiteracy.mount({root,page:sourcePage,lesson,assets,base:BASE,speak:(text,end)=>speak(text,end,{localOnly:true}),mute,onRecordStart:mute,onRecordingChange:active=>{if(!disposed){recordingActive=active;document.body.classList.toggle('voice-recording',active);}},onComplete:done=>{if(!disposed)root.dataset.complete=String(!!done);},onReward:()=>{if(disposed||version!==epoch||document.hidden)return;reward();reward=window.M10ARewards.show({cancelSpeech:mute,returnFocus:document.activeElement});}});
+      activeCleanup=()=>{disposed=true;reward();dispose();recordingActive=false;document.body.classList.remove('voice-recording');};return;
     }
     if(!adaptedPractice&&lesson.literacyPages?.length&&window.M10BookLiteracy){
       const bookPage=lesson.literacyPages[page-1-literacyOpeningOffset()],speaking=['interview','scene-dialogue','picture-quiz','key-sentences'].includes(bookPage.type);
@@ -523,22 +656,69 @@
     if(!nativeC&&!nativeA)els('[data-practice]').forEach(b=>b.onclick=()=>{el('#record-status').textContent=`Your turn: ${targets[+b.dataset.practice].sentence}`;el('#record').scrollIntoView({block:'center',behavior:'smooth'});el('#record').click();});
   }
   function pendingMedia(type){
-    if(lesson.level==='A'&&window.M10AMedia){frame('<div id="m10-a-media"></div>');el('#main').className='m10-a-media-host';activeCleanup=window.M10AMedia.mount({root:el('#m10-a-media'),kind:type,week:lesson.week,base:BASE,returnHref:cLiteracyReturn().href});return;}
+    const conversation=type==='conversation'?conversationWeek():undefined;
+    if(window.M10AMedia&&(lesson.level==='A'||conversation)){
+      frame('<div id="m10-a-media"></div>');
+      el('#main').className='m10-a-media-host';
+      activeCleanup=window.M10AMedia.mount({
+        root:el('#m10-a-media'),kind:type,week:lesson.week,base:BASE,returnHref:cLiteracyReturn().href,
+        caption:`Level ${lesson.level} · Month 10 · Week ${lesson.week}`,
+        media:conversation?.media,items:type==='tpr'?tprWeek():conversation?.items,
+      });
+      return;
+    }
     const title=type==='song'?'Week Song':type==='conversation'?'Conversation':'TPR';
     frame(`<header class="hero center"><h1 class="title">${title}</h1><p class="subtitle">Level ${lesson.level} · Week ${lesson.week}</p></header>${pendingVideo(title,`The Month 10 ${type==='song'?'song':type==='tpr'?'action clips':'conversation video'} will be added when available.`)}`);
   }
   function aSourceGame(activity){
     frame('<div id="m10-a-source-game"></div>');document.body.dataset.gameCategory='wonder-world';
     const root=el('#m10-a-source-game'),version=epoch;let rewardCleanup=()=>{},disposed=false;
-    const disposeGame=window.M10AGames.mount({root,kind:activity==='memory'?'memory':aSourceGameRoutes[activity],week:aGameWeek(),assets,base:BASE,headingIconKey:data.gameUI.A.menuIcons[activity],bonuses:data.gameUI.A.bonuses,speak:(text,end)=>speak(text,end,{localOnly:true}),cancelSpeech:mute,onReward:({returnFocus}={})=>{if(disposed||version!==epoch||document.hidden)return()=>{};rewardCleanup();rewardCleanup=window.M10ARewards.show({cancelSpeech:mute,returnFocus});return rewardCleanup;},onReturn:()=>{location.href=cActivityHref('wonder-world');}});
+    const disposeGame=window.M10AGames.mount({root,kind:activity==='memory'?'memory':aSourceGameRoutes[activity],week:aGameWeek(),assets,base:BASE,headingIconKey:data.gameUI.A.menuIcons[activity],bonuses:data.gameUI.A.bonuses,speak:(text,end)=>speak(text,end,{localOnly:true}),cancelSpeech:mute,onReward:({returnFocus,muted=false}={})=>{if(disposed||version!==epoch||document.hidden)return()=>{};rewardCleanup();rewardCleanup=window.M10ARewards.show({cancelSpeech:mute,returnFocus,muted});return rewardCleanup;},onReturn:()=>{location.href=cActivityHref('wonder-world');}});
     activeCleanup=()=>{disposed=true;rewardCleanup();disposeGame();};
   }
   function aAdventure(activity){
     const config=aAdventureRoutes[activity],paths=['path','maze'].includes(config.kind);
     frame('<div id="m10-a-adventure"></div>');document.body.dataset.gameCategory=config.world;
     const root=el('#m10-a-adventure'),version=epoch;let rewardCleanup=()=>{},disposed=false;
-    const disposeGame=(paths?window.M10APathGames:window.M10AAdventures).mount({root,kind:config.kind,week:paths?aGameWeek():data.games.A.adventures.weeks[String(lesson.week)],assets,base:BASE,speak:(text,end)=>speak(text,end,{localOnly:true}),cancelSpeech:mute,onReturn:()=>{location.href=cActivityHref(config.world);},onReward:({returnFocus}={})=>{if(disposed||version!==epoch||document.hidden)return()=>{};rewardCleanup();rewardCleanup=window.M10ARewards.show({cancelSpeech:mute,returnFocus});return rewardCleanup;}});
+    const disposeGame=(paths?window.M10APathGames:window.M10AAdventures).mount({root,kind:config.kind,week:paths?aGameWeek():data.games.A.adventures.weeks[String(lesson.week)],assets,base:BASE,speak:(text,end)=>speak(text,end,{localOnly:true}),cancelSpeech:mute,onReturn:()=>{location.href=cActivityHref(config.world);},onReward:({returnFocus,muted=false}={})=>{if(disposed||version!==epoch||document.hidden)return()=>{};rewardCleanup();rewardCleanup=window.M10ARewards.show({cancelSpeech:mute,returnFocus,muted});return rewardCleanup;}});
     activeCleanup=()=>{disposed=true;rewardCleanup();disposeGame();};
+  }
+  function aAdditionalGame(activity){
+    const phonics=!!aPhonicsRoutes[activity],connect=activity==='a-game-numbers'||activity==='a-game-abc',world=aGameWorldFor(activity);
+    frame('<div id="m10-a-additional-game"></div>');document.body.dataset.gameCategory=phonics?'phonics':world;
+    const root=el('#m10-a-additional-game'),version=epoch;let rewardCleanup=()=>{},disposed=false;
+    if(!aGameReady(activity)){root.innerHTML='<section class="card"><h1>More games soon</h1><p>Choose another game for now.</p></section>';return;}
+    const week=connect?data.games.A.connect.weeks[String(lesson.week)]:phonics?data.phonics.A.weeks[String(lesson.week)]:data.games.A.remaining.weeks[String(lesson.week)];
+    const readingWeek=phonics?null:data.readingScenes.A.weeks[String(lesson.week)];
+    const readingPack=readingWeek?.pageScenes?.[String(week.coloring?.pdfPage)]||readingWeek;
+    const disposeGame=(connect?window.M10AConnect:phonics?window.M10APhonics:window.M10ARemainingGames).mount({root,kind:phonics?aPhonicsRoutes[activity]:aRemainingRoutes[activity],week,readingPack,assets,base:BASE,headingIconKey:data.gameUI.A.menuIcons[activity],speak:(text,end)=>speak(text,end,{localOnly:true}),cancelSpeech:mute,onReturn:()=>{location.href=cActivityHref(world);},onReward:({returnFocus,muted=false}={})=>{if(disposed||version!==epoch||document.hidden)return()=>{};rewardCleanup();rewardCleanup=window.M10ARewards.show({cancelSpeech:mute,returnFocus,muted});return rewardCleanup;}});
+    activeCleanup=()=>{disposed=true;rewardCleanup();disposeGame();};
+  }
+  function cAdditionalGame(activity){
+    const phonics=!!cPhonicsRoutes[activity],row=cNativeRow(activity),world=cNativeWorld(activity);
+    if(!cGameReady(activity)){frame(`<section class="pending-list"><h1>Activity coming soon</h1><p>This week’s activity is being prepared.</p><a class="primary" href="${cActivityHref(world)}">← Back to games</a></section>`);return;}
+    const kind=phonics?cPhonicsRoutes[activity]:row.kind;
+    const week=phonics?data.phonics.C.weeks[String(lesson.week)]:cNativeWeek();
+    frame('<div id="m10-c-native-game"></div>');document.body.dataset.gameCategory=world==='phonics-games'?'phonics':world;
+    const root=el('#m10-c-native-game'),version=epoch;let disposed=false,reward=()=>{};
+    const headingIconKey=phonics?week.iconKeys[kind]:row.iconKey;
+    const dispose=(phonics?window.M10CPhonics:window.M10CNativeGames).mount({root,kind,week,assets,base:BASE,headingIconKey,speak:(text,end)=>speak(text,end,{localOnly:true}),cancelSpeech:mute,onReturn:()=>{if(!disposed)location.href=cActivityHref(world);},onReward:({title='Great job!',returnFocus,muted=false}={})=>{if(disposed||version!==epoch||document.hidden)return()=>{};reward();reward=window.M10CRewards.show({title,cancelSpeech:mute,returnFocus,muted});return reward;}});
+    activeCleanup=()=>{disposed=true;reward();dispose?.();};
+  }
+  function cNativeMenu(world){
+    const title={'wonder-world':'Wonder World','phonics-games':'Phonics','puzzle-park':'Puzzle Park'}[world],art={'wonder-world':'category-wonder-world.png','phonics-games':'category-phonics.png','puzzle-park':'category-puzzle-park.png'}[world];
+    const core=world==='wonder-world'?cGameWeek().menu.filter(r=>r.world==='wonder-world').map(r=>({...r,iconKey:data.gameUI.C.menuIcons[r.route],available:true})):[];
+    const pw=data?.phonics?.C?.weeks?.[String(lesson.week)];
+    const labels={missing:"What's Missing?",pop:"Look and Pop",train:"Vowel Team Train",falling:"Falling Letters",basket:"Sound Basket",echo:"Echo Rhythm"};
+    const ph=world==='phonics-games'?Object.entries(cPhonicsRoutes).map(([route,kind])=>({route,kind,title:labels[kind],hint:'Listen, look and play!',iconKey:pw?.menuIconKeys?.[kind],available:cGameReady(route)})):[];
+    const newer=(cNativeWeek()?.menu||Object.values(cNativeRoutes)).filter(r=>r.world===world).map(r=>({...r,available:cGameReady(r.route)}));
+    const entries=[...core,...ph,...newer],primary=world==='wonder-world'?4:world==='phonics-games'?entries.length:0;
+    const grid=(items,label)=>`<nav class="game-card-grid" aria-label="${label}">${items.map(r=>`<a class="game-nav-card" ${r.available?`href="${cActivityHref(r.route)}" data-c-game-link="${r.route}"`:'role="link" aria-disabled="true" tabindex="0"'}>${img(r.iconKey,'','class="game-nav-card__icon"')}<span class="game-nav-card__label">${esc(r.title)}</span><span class="game-nav-card__hint">${esc(r.available?r.hint||'Listen, look and have a go.':'Activity coming soon.')}</span></a>`).join('')}</nav>`;
+    frame(`<header class="game-list-header"><h1 class="game-list-title"><img class="game-list-title__icon" src="${staticPicture('assets/ui/'+art)}" alt="">${title}</h1><p class="game-list-subtitle">Level C · Month 10 · Week ${lesson.week}${world==='phonics-games'?' · '+esc(pw?.focus||''):''}</p></header>${primary?grid(entries.slice(0,primary),world==='wonder-world'?'General games':'Phonics games'):''}${world==='phonics-games'?'':`<section class="broader-adventures"><h2>${world==='puzzle-park'?'Choose an adventure':'More to explore'}</h2>${grid(entries.slice(primary),'More '+title+' games')}</section>`}`);
+    document.body.dataset.gameCategory=world==='phonics-games'?'phonics':world;
+    const key=`m10-game-menu:${lesson.id}`;
+    els('[data-c-game-link]').forEach(anchor=>anchor.onclick=(event={detail:1})=>{try{sessionStorage.setItem(key,JSON.stringify({world,id:anchor.dataset.cGameLink,top:anchor.getBoundingClientRect().top,y:scrollY,time:Date.now(),keyboard:event.detail===0}));}catch{}});
+    try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved&&saved.world===world&&Date.now()-saved.time<86400000&&previousRoute?.activity===saved.id){const restoreEpoch=epoch;requestAnimationFrame(()=>requestAnimationFrame(()=>{if(epoch!==restoreEpoch||route.activity!==world)return;const anchor=el(`[data-c-game-link="${saved.id}"]`);if(anchor){scrollTo({top:Math.max(0,scrollY+anchor.getBoundingClientRect().top-saved.top),behavior:'instant'});if(saved.keyboard)anchor.focus({preventScroll:true});}sessionStorage.removeItem(key);}));}}catch{}
   }
   function cSourceGame(activity){
     const kind=cSourceGameRoutes[activity],week=cGameWeek(),words=activity==='c-game-words';
@@ -553,12 +733,12 @@
     const celebrate=({title='Great job!',returnFocus}={})=>{rewardCleanup();rewardCleanup=window.M10CRewards?.show({title,returnFocus,cancelSpeech:mute})||(()=>{});return rewardCleanup;};
     const disposeGame=words
       ?window.M10CWordBuilder.mount({root,rounds:cWordRounds(),assets,base:BASE,speak:(text,onEnd)=>speak(text,onEnd,{localOnly:true}),cancelSpeech:mute,onComplete:()=>celebrate({title:'You built every word!'})})
-      :window.M10CGames.mount({root,kind,items:week.wheelCards,bonuses:data.gameUI?.C?.bonuses||[],headingIconKey:data.gameUI?.C?.menuIcons?.[activity],rounds:kind==='picture-match'?week.pictureRounds:kind==='pick-right'?week.pickRounds:week.compareRounds,assets,base:BASE,speak:(text,onEnd)=>speak(text,onEnd,{localOnly:true}),mute,onReward:celebrate,onReturn:()=>{location.href=cActivityHref(world);}});
+      :(['picture-match','pick-right'].includes(kind)&&window.M10CNativeGames?window.M10CNativeGames.mountCore:window.M10CGames.mount)({root,kind,week,cancelSpeech:mute,items:week.wheelCards,bonuses:data.gameUI?.C?.bonuses||[],headingIconKey:data.gameUI?.C?.menuIcons?.[activity],rounds:kind==='picture-match'?week.pictureRounds:kind==='pick-right'?week.pickRounds:week.compareRounds,assets,base:BASE,speak:(text,onEnd)=>speak(text,onEnd,{localOnly:true}),mute,onReward:celebrate,onReturn:()=>{location.href=cActivityHref(world);}});
     activeCleanup=()=>{rewardCleanup();disposeGame?.();};
   }
   function gameWorlds(){
-    const worlds=[['wonder-world','Wonder World','Pictures, stories and discovery','category-wonder-world.png'],['phonics-games','Phonics','Letters and sounds','category-phonics.png'],['puzzle-park','Puzzle Park','Puzzles, patterns and counting','category-puzzle-park.png']];
-    if(['A','C'].includes(lesson.level)){
+    const worlds=[['wonder-world','Wonder World','Pictures, stories and discovery','category-wonder-world.png'],['phonics-games','Phonics','Letters and sounds','category-phonics.png'],['puzzle-park','Puzzle Park',lesson.level==='B'?'Count, build, and explore!':'Puzzles, patterns and counting','category-puzzle-park.png']];
+    if(['A','B','C'].includes(lesson.level)){
       frame(`<header class="game-list-header"><h1 class="game-list-title">Choose a game world</h1><p class="game-list-subtitle">Level ${lesson.level} · Month 10 · Week ${lesson.week}</p></header><nav class="category-worlds" aria-label="Game worlds">${worlds.map(([id,title,sub,art])=>`<a class="game-nav-card" data-game-category="${id==='phonics-games'?'phonics':id}" href="${cActivityHref(id,'')}"><img class="category-art" src="${staticPicture('assets/ui/'+art)}" alt=""><span class="game-nav-card__label">${title}</span><span class="category-hint">${sub}</span></a>`).join('')}</nav>`);return;
     }
     frame(`<section class="game-list-shell"><header class="game-list-header"><h1 class="game-list-title">Choose a game world</h1><p class="game-list-subtitle">Level ${lesson.level} · Month 10 · Week ${lesson.week}</p></header><nav class="category-worlds" aria-label="Game worlds">${worlds.map(([id,title,sub,art])=>`<a class="game-nav-card" data-game-category="${id==='phonics-games'?'phonics':id}" href="#${id}"><img class="category-art" src="${staticPicture('assets/ui/'+art)}" alt=""><span class="game-nav-card__label">${title}</span><span class="category-hint">${sub}</span></a>`).join('')}</nav></section>`);
@@ -566,6 +746,8 @@
   function gameWorld(world){
     try{sessionStorage.setItem(`m10-world:${lesson.id}`,world);sessionStorage.setItem(`m10-last:${lesson.id}`,world==='phonics-games'&&cPhonicsOrigin()?'phonics':'games');}catch{}
     if(lesson.level==='A'){aGameMenu(world);return;}
+    if(lesson.level==='B'){bGameMenu(world);return;}
+    if(lesson.level==='C'&&data?.nativeGames?.C){cNativeMenu(world);return;}
     const title={'wonder-world':'Wonder World','phonics-games':'Phonics','puzzle-park':'Puzzle Park'}[world];
     const options=lesson.level==='A'?[]:world==='wonder-world'?[['match','🌈','Picture Match'],['place','🧩','Sentence Match']]:world==='puzzle-park'?[['memory','🃏','Memory Pairs']]:lesson.phonics.words.length?[['word-practice','🔤','Picture Words']]:[];
     if(['A','C'].includes(lesson.level)){
@@ -583,12 +765,35 @@
     frame(`<section class="game-list-shell"><h1 class="game-list-title">${title}</h1><p class="game-list-subtitle">Level ${lesson.level} · Month 10 · Week ${lesson.week}</p><div class="game-links">${options.map(([id,ic,name])=>`<a class="game-link" href="#${id}"><span aria-hidden="true">${ic}</span><span>${name}</span></a>`).join('')}</div><section class="pending-list"><h3>More ${title} activities are on the way</h3><p>New Month 10 scenes and source-aligned games will be added as they are ready.</p></section><div class="actions"><a class="primary" href="#games">← All game worlds</a></div></section>`);
     document.body.dataset.gameCategory=world==='phonics-games'?'phonics':world;
   }
+  function bGame(activity){
+    const world=bGameWorldFor(activity),phonics=!!bPhonicsRoutes[activity];
+    if(!bGameReady(activity)){frame(`<section class="pending-list"><h1>Activity coming soon</h1><p>This week’s activity is being prepared.</p><a class="primary" href="${cActivityHref(world)}">← Back to games</a></section>`);return;}
+    frame('<div id="m10-b-game"></div>');document.body.dataset.gameCategory=world==='phonics-games'?'phonics':world;
+    const root=el('#m10-b-game'),week=phonics?data.phonics.B.weeks[String(lesson.week)]:bGameWeek(),version=epoch;
+    const rewardKey=data.gameUI.B.reward.imageKey,rewardAsset=assets.get(rewardKey);
+    if(rewardAsset)window.M10ARewards.configure({clipURL:new URL(rewardAsset.path.replace(/^apps\//,''),BASE).href});
+    let disposed=false,rewardCleanup=()=>{};
+    const dispose=(phonics?window.M10BPhonics:window.M10BGames).mount({root,kind:bGameRoutes[activity],week,assets,base:BASE,headingIconKey:data.gameUI.B.menuIcons[activity],bonuses:data.gameUI.B.bonuses,speak:(text,end)=>speak(text,end,{localOnly:true}),cancelSpeech:mute,onReturn:()=>{if(!disposed)location.href=cActivityHref(world);},onReward:({returnFocus,muted=false}={})=>{if(disposed||version!==epoch||document.hidden)return()=>{};rewardCleanup();rewardCleanup=window.M10ARewards.show({cancelSpeech:mute,returnFocus,muted});return rewardCleanup;}});
+    activeCleanup=()=>{disposed=true;rewardCleanup();dispose?.();};
+  }
+  function bGameMenu(world){
+    const title={'wonder-world':'Wonder World','phonics-games':'Phonics','puzzle-park':'Puzzle Park'}[world],art={'wonder-world':'category-wonder-world.png','phonics-games':'category-phonics.png','puzzle-park':'category-puzzle-park.png'}[world];
+    const entries=(data.gameUI?.B?.menu||[]).filter(item=>item.world===world),primary=world==='wonder-world'?4:world==='phonics-games'?entries.length:0;
+    const card=item=>{const available=item.available&&bGameReady(item.route);return `<a class="game-nav-card" ${available?`href="${cActivityHref(item.route)}" data-b-game-link="${item.route}"`:'role="link" aria-disabled="true" tabindex="0"'}>${img(item.iconKey,'','class="game-nav-card__icon"')}<span class="game-nav-card__label">${esc(item.title)}</span><span class="game-nav-card__hint">${esc(available?item.hint:'Activity coming soon.')}</span></a>`;};
+    const grid=(rows,label)=>`<nav class="game-card-grid" aria-label="${label}">${rows.map(card).join('')}</nav>`;
+    frame(`<header class="game-list-header"><h1 class="game-list-title"><img class="game-list-title__icon" src="${staticPicture('assets/ui/'+art)}" alt="">${title}</h1><p class="game-list-subtitle">Level B · Month 10 · Week ${lesson.week}${world==='phonics-games'?' · Long i':''}</p></header>${primary?grid(entries.slice(0,primary),world==='wonder-world'?'General games':'Phonics games'):''}${world==='phonics-games'?'':`<section class="broader-adventures"><h2>${world==='puzzle-park'?'Choose an adventure':'More to explore'}</h2>${grid(entries.slice(primary),'More '+title+' games')}</section>`}`);
+    document.body.dataset.gameCategory=world==='phonics-games'?'phonics':world;
+    const key=`m10-b-game-focus:${lesson.id}:${world}`;
+    els('[data-b-game-link]').forEach(anchor=>anchor.onclick=(event={detail:1})=>{try{sessionStorage.setItem(key,JSON.stringify({world,id:anchor.dataset.bGameLink,top:anchor.getBoundingClientRect().top,y:scrollY,time:Date.now(),keyboard:event.detail===0}));}catch{}});
+    try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved&&saved.world===world&&Date.now()-saved.time<86400000&&previousRoute?.activity===saved.id){const version=epoch,id=lesson.id;requestAnimationFrame(()=>requestAnimationFrame(()=>{if(epoch!==version||lesson?.id!==id||route.activity!==world)return;const anchor=el(`[data-b-game-link="${saved.id}"]`);if(anchor){window.scrollTo({top:Math.max(0,scrollY+anchor.getBoundingClientRect().top-saved.top),behavior:'instant'});if(saved.keyboard)anchor.focus({preventScroll:true});}sessionStorage.removeItem(key);}));}else sessionStorage.removeItem(key);}catch{}
+  }
   function aGameMenu(world){
     const title={'wonder-world':'Wonder World','phonics-games':'Phonics','puzzle-park':'Puzzle Park'}[world],art={'wonder-world':'category-wonder-world.png','phonics-games':'category-phonics.png','puzzle-park':'category-puzzle-park.png'}[world];
-    const entries=(data.gameUI.A.menu||[]).filter(item=>item.world===world),primary=world==='wonder-world'?4:world==='phonics-games'?7:0;
-    const card=item=>{const available=item.available&&(item.route==='memory'||!!aSourceGameRoutes[item.route]||!!aAdventureRoutes[item.route]);return`<a class="game-nav-card" ${available?`href="${cActivityHref(item.route)}" data-a-game-link="${item.route}"`:'role="link" aria-disabled="true" tabindex="0"'}>${img(item.iconKey,'','class="game-nav-card__icon"')}<span class="game-nav-card__label">${esc(item.title)}</span><span class="game-nav-card__hint">${esc(available?item.hint:item.available?'Activity coming soon.':item.hint)}</span></a>`;};
+    const entries=(data.gameUI.A.menu||[]).filter(item=>item.world===world),primary=world==='wonder-world'?4:world==='phonics-games'?entries.length:0;
+    const card=item=>{const available=item.available&&aGameReady(item.route),hint=available&&item.route==='a-phonics-first'?`Find every ${data.phonics.A.weeks[String(lesson.week)].target}!`:available?item.hint:item.available?'Activity coming soon.':item.hint;return`<a class="game-nav-card" ${available?`href="${cActivityHref(item.route)}" data-a-game-link="${item.route}"`:'role="link" aria-disabled="true" tabindex="0"'}>${img(item.iconKey,'','class="game-nav-card__icon"')}<span class="game-nav-card__label">${esc(item.title)}</span><span class="game-nav-card__hint">${esc(hint)}</span></a>`;};
     const grid=(items,label)=>`<nav class="game-card-grid" aria-label="${label}">${items.map(card).join('')}</nav>`;
-    frame(`<header class="game-list-header"><h1 class="game-list-title"><img class="game-list-title__icon" src="${staticPicture('assets/ui/'+art)}" alt="">${title}</h1><p class="game-list-subtitle">Level A · Month 10 · Week ${lesson.week}</p></header>${primary?grid(entries.slice(0,primary),world==='wonder-world'?'General games':'Phonics games'):''}<section class="broader-adventures"><h2>${world==='puzzle-park'?'Choose an adventure':world==='phonics-games'?'Ready to Play':'More to explore'}</h2>${grid(entries.slice(primary),'More '+title+' games')}</section>`);
+    const focus=world==='phonics-games'?data?.phonics?.A?.weeks?.[String(lesson.week)]?.target:'';
+    frame(`<header class="game-list-header"><h1 class="game-list-title"><img class="game-list-title__icon" src="${staticPicture('assets/ui/'+art)}" alt="">${title}</h1><p class="game-list-subtitle">${focus?`Week ${lesson.week} · ${esc(focus)}`:`Level A · Month 10 · Week ${lesson.week}`}</p></header>${primary?grid(entries.slice(0,primary),world==='wonder-world'?'General games':'Phonics games'):''}${world==='phonics-games'?'':`<section class="broader-adventures"><h2>${world==='puzzle-park'?'Choose an adventure':'More to explore'}</h2>${grid(entries.slice(primary),'More '+title+' games')}</section>`}`);
     document.body.dataset.gameCategory=world==='phonics-games'?'phonics':world;
     const key=`m10-a-game-focus:${lesson.id}:${world}`;
     els('[data-a-game-link]').forEach(anchor=>anchor.onclick=(event={detail:1})=>{try{sessionStorage.setItem(key,JSON.stringify({world,id:anchor.dataset.aGameLink,top:anchor.getBoundingClientRect().top,y:scrollY,time:Date.now(),keyboard:event.detail===0}));}catch{}});
@@ -602,7 +807,8 @@
   function navigate(){
     previousRoute=route?{...route}:null;
     const old=route?`${route.level}${route.week}:${route.activity}`:'';if(old)visitScroll.set(old,window.scrollY);
-    epoch++;cleanupAudio();recorderPrompt=null;activeCleanup();activeCleanup=()=>{};route=readRoute();assets=pictureAssetsForLevel(canonicalAssets||assets,route.level);lesson=data.lessons.find(l=>l.level===route.level&&l.week===route.week);pageIndex=flashIndex=matchIndex=0;
+    epoch++;cleanupAudio();recorderPrompt=null;activeCleanup();activeCleanup=()=>{};route=readRoute();assets=pictureAssetsForLevel(canonicalAssets||assets,route.level);lesson=data.lessons.find(l=>l.level===route.level&&l.week===route.week);if(lesson?.level==='C'&&data?.els?.C)lesson=window.M10CELS.lessonView(lesson,data.els.C.weeks[String(lesson.week)]);pageIndex=flashIndex=matchIndex=0;
+    configureAReward();
     if(lesson?.id==='a4'&&window.M10AWeek4)lesson=window.M10AWeek4.lessonView(lesson,data?.weekActivities?.A?.['4']);
     if(lesson&&/^lesson-\d+$/.test(route.activity))try{sessionStorage.setItem(`${lesson.level==='C'?'m10-c-page':'m10-literacy-page'}:${lesson.id}`,Math.max(1,Math.min(literacyPageCount(),Number(route.activity.slice(7)))));}catch{}
     document.title=`GP English · Month 10 · Level ${route.level}${lesson?` · Week ${lesson.week}`:''}`;
@@ -619,6 +825,6 @@
   }
   window.addEventListener('hashchange',navigate);window.addEventListener('pagehide',()=>{epoch++;cleanupAudio();activeCleanup();});
   el('.skip-link')?.addEventListener('click',event=>{event.preventDefault();const main=el('#main');if(main){main.tabIndex=-1;main.focus({preventScroll:true});main.scrollIntoView({block:'start'});}});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(route?.level!=='A')epoch++;cleanupAudio();const start=el('#record');if(start){start.disabled=false;start.classList.remove('recording');el('#record-stop').disabled=true;el('#record-play').disabled=true;el('#record-clear').disabled=true;el('#record-status').textContent='Recording cleared when you left the page.';}}else{if(el('#record'))setupRecorder();if(route?.activity==='memory'&&el('.memory-grid')){if(memoryPairs===memory.length/2)finish('You remembered every pair!','memory',true);else if(memoryBusy){flips.forEach(n=>{const tile=el(`[data-memory="${n}"]`);if(tile){tile.innerHTML=icon('leaf');tile.setAttribute('aria-label',`Turn over card ${n+1}`);}});flips=[];memoryBusy=false;}}}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!['A','B'].includes(route?.level)&&!cOwnLifecycle())epoch++;cleanupAudio();const start=el('#record');if(start){start.disabled=false;start.classList.remove('recording');el('#record-stop').disabled=true;el('#record-play').disabled=true;el('#record-clear').disabled=true;el('#record-status').textContent='Recording cleared when you left the page.';}}else{if(el('#record'))setupRecorder();if(route?.activity==='memory'&&el('.memory-grid')){if(memoryPairs===memory.length/2)finish('You remembered every pair!','memory',true);else if(memoryBusy){flips.forEach(n=>{const tile=el(`[data-memory="${n}"]`);if(tile){tile.innerHTML=icon('leaf');tile.setAttribute('aria-label',`Turn over card ${n+1}`);}});flips=[];memoryBusy=false;}}}});
   Promise.all([fetch(new URL('data/lessons.json',BASE),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Lesson data missing');return r.json();}),fetch(new URL('data/assets.json',BASE),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Picture data missing');return r.json();})]).then(([d,a])=>{data=d;canonicalAssets=new Map(a.assets.map(x=>[x.key,x]));assets=canonicalAssets;navigate();}).catch(e=>{app.innerHTML=`<main class="error"><h1>Let’s get this ready</h1><p>The local lesson data could not be loaded. Please run the Month 10 local build and open its preview server.</p><p>${esc(e.message)}</p></main>`;});
 })();

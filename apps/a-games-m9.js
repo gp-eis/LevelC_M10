@@ -37,7 +37,17 @@
     if(kind==='memory'&&!window.M10CMemory||kind!=='memory'&&!window.M10CGames)throw new Error('Level A native game engine is not loaded');
     const priorBodyClass=document.body.classList.contains('m10-a-core-route');
     document.body.classList.add('m10-a-core-route');root.classList.add('m10-a-games');root.dataset.aGameKind=kind;root.dataset.aGameWeek=String(week.week);
-    let disposed=false,rewardDispose=()=>{},disposeEngine=()=>{};
+    let disposed=false,rewardDispose=()=>{},disposeEngine=()=>{},confetti=null;
+    const clearConfetti=()=>{confetti?.remove();confetti=null;};
+    const showConfetti=()=>{
+      clearConfetti();if(disposed||document.hidden||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+      const layer=document.createElement('div');layer.classList.add('m10-a-memory-confetti');layer.setAttribute('aria-hidden','true');
+      const colors=['#ff6fa5','#ffd93d','#4fc3f7','#b388ff','#7ed957','#ffa62b'];
+      for(let i=0;i<70;i++){const piece=document.createElement('i');piece.style.left=(Math.random()*100)+'%';piece.style.background=colors[i%colors.length];piece.style.setProperty('--delay',(Math.random()*-3)+'s');piece.style.setProperty('--fall-time',(2.4+Math.random()*2)+'s');piece.style.setProperty('--drift',(-90+Math.random()*180)+'px');layer.append(piece);}document.body.append(layer);confetti=layer;
+    };
+    const replay=event=>{if(kind==='memory'&&event.target?.closest?.('[data-c-memory-play-again],[data-c-memory-restart]'))clearConfetti();};
+    const hidden=()=>{if(document.hidden)clearConfetti();};
+    if(kind==='memory'){document.addEventListener('click',replay,true);document.addEventListener('visibilitychange',hidden);}
     const reward=options=>{
       if(disposed||root.isConnected===false||document.hidden||typeof onReward!=='function')return()=>{};
       safe(rewardDispose);rewardDispose=safe(()=>onReward(options))||(()=>{});return()=>{safe(rewardDispose);rewardDispose=()=>{};};
@@ -48,7 +58,7 @@
           safe(()=>onComplete({kind,...result}));
           // Native Memory first shows its final match/Play Again frame. Opening
           // the optional reward afterwards preserves the original dialog stack.
-          Promise.resolve().then(()=>{if(!disposed&&root.dataset.complete==='true')reward({title:'You found every pair!',returnFocus:document.activeElement,kind,...result});});
+          Promise.resolve().then(()=>{if(!disposed&&root.dataset.complete==='true'){showConfetti();reward({title:'You found every pair!',returnFocus:document.activeElement,kind,...result});}});
         }});
       }else{
         disposeEngine=window.M10CGames.mount({root,kind,items:week.wheelCards,rounds:kind==='picture-match'?week.pictureRounds:kind==='pick-right'?week.pickRounds:[],bonuses,assets,base,headingIconKey,continuous:kind!=='wheel',nativeAB:true,overlayClass:'m10-a-game-overlay m10-a-game-'+kind,speak,mute:cancelSpeech,onComplete,onRoundComplete,onReward:typeof onReward==='function'?reward:undefined,onReturn});
@@ -56,13 +66,13 @@
       const description=root.querySelector(kind==='memory'?'.m10-c-memory-header p':'.m10-c-game-heading p');
       if(description){const weekLabel=document.createElement('span');weekLabel.textContent=`Week ${week.week} · `;description.prepend(weekLabel);}
     }catch(error){
-      root.classList.remove('m10-a-games');if(!priorBodyClass)document.body.classList.remove('m10-a-core-route');delete root.dataset.aGameKind;delete root.dataset.aGameWeek;throw error;
+      clearConfetti();document.removeEventListener('click',replay,true);document.removeEventListener('visibilitychange',hidden);root.classList.remove('m10-a-games');if(!priorBodyClass)document.body.classList.remove('m10-a-core-route');delete root.dataset.aGameKind;delete root.dataset.aGameWeek;throw error;
     }
     return()=>{
       if(disposed)return;disposed=true;
       // Unwind the reward before the underlying Memory/review dialog so that
       // each layer restores its own saved inert/background/focus state.
-      safe(rewardDispose);rewardDispose=()=>{};safe(disposeEngine);safe(cancelSpeech);
+      clearConfetti();document.removeEventListener('click',replay,true);document.removeEventListener('visibilitychange',hidden);safe(rewardDispose);rewardDispose=()=>{};safe(disposeEngine);safe(cancelSpeech);
       root.classList.remove('m10-a-games','m10-c-memory','m10-c-games');delete root.dataset.aGameKind;delete root.dataset.aGameWeek;
       if(!priorBodyClass)document.body.classList.remove('m10-a-core-route');
     };

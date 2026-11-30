@@ -29,3 +29,6 @@ body .title{color:var(--month-ink);text-shadow:3px 3px white,7px 7px color-mix(i
 /* Native Month 9 trace guide/ink coordinates are defined by the tracing module. */
 .source-pairs .sentence-source-picture{display:block;width:100%;max-width:300px;height:auto;object-fit:contain;}
 @media(max-width:600px){.source-pairs .sentence-source-picture{max-width:170px;margin:auto;}}
+
+.literacy-opening-video{display:block;width:min(100%,1100px,128svh);height:auto;aspect-ratio:16/9;margin-inline:auto;border-radius:22px;background:#071525;box-shadow:0 8px 0 #244f7d;object-fit:contain}
+.literacy-opening-video:fullscreen{width:100vw;height:100vh;aspect-ratio:auto;border-radius:0;background:#000}

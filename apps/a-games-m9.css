@@ -17,6 +17,9 @@ body.m10-a-core-route{background:linear-gradient(180deg,#7ed0ff 0%,#c4efff 40%,#
 .m10-a-game-pick-right .m10-c-game-review{text-align:left}
 .m10-a-game-pick-right .m10-c-game-review strong{color:#5c36ad}
 .m10-a-games [data-cg-progress],.m10-a-games [data-cg-continue]{display:none!important}
+.m10-a-memory-confetti{position:fixed;inset:0;z-index:2551;overflow:hidden;pointer-events:none}.m10-a-memory-confetti i{position:absolute;top:-12vh;width:12px;height:22px;border-radius:4px;animation:m10-a-confetti-fall var(--fall-time) linear var(--delay) infinite}
+@keyframes m10-a-confetti-fall{to{transform:translate3d(var(--drift),120vh,0) rotate(900deg)}}
 @media(max-width:720px){.m10-a-games .m10-c-game-page,.m10-a-games .m10-c-memory-page{padding-top:16px;min-height:0;padding-bottom:max(24px,env(safe-area-inset-bottom))}.m10-a-games .m10-c-wheel-wrap{margin-top:32px}.m10-a-games .m10-c-memory-status{gap:8px 20px}}
 @media(min-width:601px) and (max-width:640px){.m10-a-games .m10-c-game-pictures,.m10-a-games .m10-c-game-answers{grid-template-columns:1fr}.m10-a-games .m10-c-game-choice img{height:150px}}
 @media(prefers-reduced-motion:reduce){.m10-a-games *,.m10-a-game-overlay *,.m10-a-memory-overlay *{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){.m10-a-memory-confetti{display:none}}
